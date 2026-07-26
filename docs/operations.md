@@ -54,11 +54,58 @@ https://api.telegram.org/bot<토큰>/sendMessage?chat_id=<CHAT_ID>&text=테스�
 
 이 주소를 브라우저에서 열었을 때 Telegram 에 "테스트" 가 오면 성공입니다.
 
-> 이 값들은 나중에 넣어도 됩니다. 없으면 봇은 자동으로 **dry-run**(전송하지 않고 기록만) 으로 동작합니다.
+### 1-4. ⚠️ 봇을 만든 것만으로는 알림이 오지 않습니다
+
+봇을 만들었다고 봇이 저절로 이 시스템과 연결되지는 않습니다.
+**아래 3단계를 더 해야** 실제로 알림이 옵니다. 5분이면 끝납니다.
+
+**① 토큰과 대화방 ID 를 Cloudflare 에 넣기** (터미널에서, `China_bot` 폴더 안에서)
+
+```bash
+npx wrangler secret put TELEGRAM_BOT_TOKEN
+# → 1-1 에서 받은 긴 문자열을 붙여넣고 Enter
+
+npx wrangler secret put TELEGRAM_CHAT_ID
+# → 1-2 에서 찾은 숫자를 붙여넣고 Enter
+```
+
+**② 실제 전송 켜기**
+
+`wrangler.jsonc` 파일을 열고 이 줄을 찾아서
+
+```jsonc
+"TELEGRAM_MODE": "dry_run",
+```
+
+이렇게 바꿉니다.
+
+```jsonc
+"TELEGRAM_MODE": "live",
+```
+
+**③ 다시 배포**
+
+```bash
+npm run deploy
+```
+
+**확인**: 아래를 실행해서 `"telegram_mode": "live"` 가 나오면 성공입니다.
+
+```bash
+curl -s https://china-deal-monitor.egtytb00.workers.dev/health
+```
+
+아직 `dry_run` 이라고 나오면 ① 에서 토큰이나 대화방 ID 가 제대로 안 들어간 것입니다.
+(둘 중 하나라도 없으면 시스템이 안전하게 dry-run 으로 되돌립니다)
+
+이 3단계를 마치면 **그때부터는 정말로 기다리기만 하면 됩니다.**
 
 ---
 
-## 2. Cloudflare 에 올리기
+## 2. Cloudflare 에 올리기 (이미 완료됨)
+
+> 아래 2장 전체는 **이미 끝나 있습니다.** 다른 계정에 새로 올릴 때만 필요합니다.
+> 지금은 건너뛰고 3장으로 가세요.
 
 ### 2-1. 로그인
 
