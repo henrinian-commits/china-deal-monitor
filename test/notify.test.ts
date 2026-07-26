@@ -221,6 +221,24 @@ describe("Telegram transport", () => {
     expect(outcome.permanent).toBe(false);
   });
 
+  it("fetch 를 인스턴스 메서드처럼 호출하지 않는다 (Workers Illegal invocation 방지)", async () => {
+    // Workers 런타임의 fetch 는 this 가 클래스 인스턴스면 "Illegal invocation" 으로 거부한다.
+    // 실제 운영에서 첫 전송이 이 이유로 실패했다. 재발 방지용 회귀 테스트.
+    const seenThis: unknown[] = [];
+    const capturing = function (this: unknown) {
+      seenThis.push(this);
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    } as unknown as typeof fetch;
+
+    const transport = new LiveTelegramTransport("123:abc", "999", 5000, capturing);
+    await transport.send({ text: "x" });
+
+    expect(seenThis).toHaveLength(1);
+    // this 가 transport 인스턴스면 실제 Workers 에서 터진다.
+    expect(seenThis[0]).not.toBe(transport);
+    expect(seenThis[0] === undefined || seenThis[0] === globalThis).toBe(true);
+  });
+
   it("오류 메시지에 토큰이 남지 않는다", async () => {
     const transport = new LiveTelegramTransport(
       "123456789:AAsecretTOKEN",

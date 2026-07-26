@@ -52,8 +52,13 @@ export class LiveTelegramTransport implements TelegramTransport {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
+    // 반드시 지역 변수로 꺼내서 호출한다.
+    // `this.fetchImpl(...)` 로 부르면 fetch 의 this 가 이 클래스 인스턴스가 되어
+    // Workers 런타임이 "Illegal invocation" 으로 거부한다.
+    const doFetch = this.fetchImpl;
+
     try {
-      const response = await this.fetchImpl(url, {
+      const response = await doFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

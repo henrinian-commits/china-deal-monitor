@@ -45,6 +45,7 @@ class WorkersAiClient implements ModelClient {
     private readonly ai: Ai,
     readonly modelId: string,
     private readonly timeoutMs: number,
+    private readonly maxOutputTokens: number,
   ) {}
 
   async complete(messages: ModelMessage[]): Promise<ModelResponse> {
@@ -54,7 +55,7 @@ class WorkersAiClient implements ModelClient {
         messages,
         // 분류 작업이므로 창의성을 낮춘다.
         temperature: 0.1,
-        max_tokens: 1200,
+        max_tokens: this.maxOutputTokens,
       } as never,
     ) as Promise<unknown>;
 
@@ -72,6 +73,7 @@ class OpenAiCompatibleClient implements ModelClient {
     private readonly baseUrl: string,
     private readonly apiKey: string,
     private readonly timeoutMs: number,
+    private readonly maxOutputTokens: number,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
@@ -83,8 +85,12 @@ class OpenAiCompatibleClient implements ModelClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
+    // `this.fetchImpl(...)` 로 부르면 Workers 가 "Illegal invocation" 으로 거부한다.
+    // (fetch 는 전역에 바인딩돼 있어야 하므로 지역 변수로 꺼내서 호출한다)
+    const doFetch = this.fetchImpl;
+
     try {
-      const response = await this.fetchImpl(endpoint, {
+      const response = await doFetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -94,7 +100,7 @@ class OpenAiCompatibleClient implements ModelClient {
           model: this.modelId,
           messages,
           temperature: 0.1,
-          max_tokens: 1200,
+          max_tokens: this.maxOutputTokens,
           response_format: { type: "json_object" },
         }),
         signal: controller.signal,
@@ -170,14 +176,39 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, code: stri
  * 설정에 맞는 클라이언트를 만든다.
  * 필요한 바인딩/키가 없으면 null 을 돌려주고, 호출 측이 "AI 없이" 경로로 내려간다.
  */
+/** 테스트에서 fetch 를 주입할 수 있도록 열어 둔 생성자. */
+export function createOpenAiCompatibleClient(params: {
+  modelId: string;
+  baseUrl: string;
+  apiKey: string;
+  timeoutMs: number;
+  maxOutputTokens?: number;
+  fetchImpl?: typeof fetch;
+}): ModelClient {
+  return new OpenAiCompatibleClient(
+    params.modelId,
+    params.baseUrl,
+    params.apiKey,
+    params.timeoutMs,
+    params.maxOutputTokens ?? 2500,
+    params.fetchImpl ?? fetch,
+  );
+}
+
 export function createModelClient(env: Env, config: AppConfig): ModelClient | null {
   if (config.aiProvider === "none") return null;
 
   if (config.aiProvider === "openai_compatible") {
     if (!config.aiBaseUrl || !env.AI_API_KEY) return null;
-    return new OpenAiCompatibleClient(config.aiModel, config.aiBaseUrl, env.AI_API_KEY, config.aiTimeoutMs);
+    return new OpenAiCompatibleClient(
+      config.aiModel,
+      config.aiBaseUrl,
+      env.AI_API_KEY,
+      config.aiTimeoutMs,
+      config.aiMaxOutputTokens,
+    );
   }
 
   if (!env.AI) return null;
-  return new WorkersAiClient(env.AI, config.aiModel, config.aiTimeoutMs);
+  return new WorkersAiClient(env.AI, config.aiModel, config.aiTimeoutMs, config.aiMaxOutputTokens);
 }

@@ -380,6 +380,29 @@ npx wrangler d1 execute china-deal-monitor --remote --command \
 | `FETCH_USER_AGENT`                | (기본 문자열)                              | **연락처를 넣어 두는 것을 권합니다**      |
 | `DIAGNOSTICS_ENABLED`             | `true`                                     | `false` 면 `/admin/*` 전체 차단           |
 
+### 모델을 바꾸고 품질을 비교하는 법
+
+`AI_MODEL` 을 바꿔 배포한 뒤, **이미 저장된 글을 다시 분석해서** 결과를 비교할 수 있습니다.
+새로 글이 올라오기를 기다릴 필요가 없습니다.
+
+```bash
+# 최근 저장된 글 id 확인
+npx wrangler d1 execute china-deal-monitor --remote --command \
+  "SELECT id, substr(title_raw,1,40) FROM items ORDER BY id DESC LIMIT 5"
+
+# 그 글들을 현재 모델로 다시 분석 (알림은 안 나갑니다)
+curl -X POST $WORKER/admin/reanalyze \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"item_ids":[4,6,8]}'
+```
+
+응답에 모델 이름과 한국어 제목·요약이 함께 나오므로 바로 비교됩니다.
+분석 이력은 `analyses` 표에 계속 쌓이므로 나중에 다시 볼 수 있습니다.
+
+> **주의**: `AI_MAX_OUTPUT_TOKENS` 가 너무 작으면 JSON 이 중간에 잘려 분석이 실패합니다.
+> 실제로 1200 에서 잘리는 일이 있어 기본값을 2500 으로 올렸습니다.
+> `analyses.status` 에 `invalid_json` 이 자주 보이면 이 값을 먼저 의심하세요.
+
 ### 외부 Qwen API 로 바꾸기
 
 ```jsonc

@@ -7,7 +7,12 @@ import {
   validateAnalysis,
 } from "../src/analysis/schema";
 import { analyzeItem, truncateBody } from "../src/analysis/analyze";
-import { normalizeWorkersAiResponse, type ModelClient, type ModelMessage } from "../src/analysis/model";
+import {
+  createOpenAiCompatibleClient,
+  normalizeWorkersAiResponse,
+  type ModelClient,
+  type ModelMessage,
+} from "../src/analysis/model";
 import { testConfig } from "./helpers";
 
 const VALID = {
@@ -288,6 +293,31 @@ describe("분석 실행", () => {
     const system = model.calls[0]?.[0]?.content ?? "";
     expect(system).toContain("SINGLE JSON object");
     expect(system).toContain("Never invent URLs");
+  });
+});
+
+describe("OpenAI 호환 클라이언트 (Qwen 등)", () => {
+  it("fetch 를 인스턴스 메서드처럼 호출하지 않는다 (Workers Illegal invocation 방지)", async () => {
+    const seenThis: unknown[] = [];
+    const capturing = function (this: unknown) {
+      seenThis.push(this);
+      return Promise.resolve(
+        new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { status: 200 }),
+      );
+    } as unknown as typeof fetch;
+
+    const client = createOpenAiCompatibleClient({
+      modelId: "qwen-test",
+      baseUrl: "https://dashscope.example.com/compatible-mode/v1",
+      apiKey: "test-key",
+      timeoutMs: 5000,
+      fetchImpl: capturing,
+    });
+
+    await client.complete([{ role: "user", content: "hi" }]);
+
+    expect(seenThis).toHaveLength(1);
+    expect(seenThis[0] === undefined || seenThis[0] === globalThis).toBe(true);
   });
 });
 

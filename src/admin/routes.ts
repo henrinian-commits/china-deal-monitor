@@ -68,6 +68,9 @@ export async function handleAdminRequest(
       case "POST /admin/run":
         return await handleManualRun(env, config);
 
+      case "POST /admin/reanalyze":
+        return await handleReanalyze(request, env, repo, config, now);
+
       default:
         return json({ error: "not_found" }, 404);
     }
@@ -164,6 +167,48 @@ async function handleEnable(request: Request, repo: Repo, now: Date): Promise<Re
   }
 
   return json({ results });
+}
+
+/**
+ * 이미 저장된 글을 현재 설정(AI_MODEL 등)으로 다시 분석한다.
+ * 모델을 바꾼 뒤 품질을 비교하거나, 일시적 장애로 실패한 건을 되살릴 때 쓴다.
+ *
+ * 알림 중복을 막기 위해 기본적으로 알림은 만들지 않고 분석 결과만 남긴다.
+ * (notify: true 를 주면 알림까지 만든다)
+ */
+async function handleReanalyze(
+  request: Request,
+  env: Env,
+  repo: Repo,
+  config: AppConfig,
+  now: Date,
+): Promise<Response> {
+  const body = await readJsonBody(request);
+  const itemIds = Array.isArray(body.item_ids)
+    ? body.item_ids.filter((v): v is number => typeof v === "number").slice(0, 10)
+    : [];
+  const notify = body.notify === true;
+
+  if (itemIds.length === 0) {
+    return json({ error: "item_ids 가 필요합니다. (한 번에 최대 10건)" }, 400);
+  }
+
+  const { reanalyzeItem } = await import("../pipeline/analyze-item");
+  const results = [];
+
+  for (const itemId of itemIds) {
+    try {
+      results.push(await reanalyzeItem(env, repo, config, itemId, now, notify));
+    } catch (error) {
+      results.push({
+        itemId,
+        status: "error",
+        error: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
+    }
+  }
+
+  return json({ model: config.aiModel, provider: config.aiProvider, results });
 }
 
 async function handleManualRun(env: Env, config: AppConfig): Promise<Response> {

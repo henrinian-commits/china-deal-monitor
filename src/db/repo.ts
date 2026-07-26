@@ -424,6 +424,14 @@ export class Repo {
       .first<Record<string, unknown>>();
   }
 
+  /** 가장 최근 버전을 돌려준다. (재분석 시 최신 본문을 쓰기 위해) */
+  async getLatestItemVersion(itemId: number): Promise<Record<string, unknown> | null> {
+    return this.db
+      .prepare(`SELECT * FROM item_versions WHERE item_id = ?1 ORDER BY version_no DESC LIMIT 1`)
+      .bind(itemId)
+      .first<Record<string, unknown>>();
+  }
+
   async countItemVersions(itemId: number): Promise<number> {
     const row = await this.db
       .prepare(`SELECT COUNT(*) AS n FROM item_versions WHERE item_id = ?1`)

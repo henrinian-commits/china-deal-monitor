@@ -25,6 +25,94 @@ export interface AnalyzeItemResult {
   reason: string;
 }
 
+/**
+ * 이미 저장된 글을 현재 설정으로 다시 분석한다. (모델 교체 후 품질 비교/복구용)
+ *
+ * `analyses` 에는 매번 새 행이 쌓이므로 이력이 보존된다.
+ * notify=false(기본) 면 알림은 만들지 않는다 — 같은 글로 두 번 알리지 않기 위해서다.
+ */
+export async function reanalyzeItem(
+  env: Env,
+  repo: Repo,
+  config: AppConfig,
+  itemId: number,
+  now: Date,
+  notify = false,
+): Promise<{ itemId: number; status: string; model: string; titleKo: string | null; summaryKo: string | null }> {
+  const item = await repo.getItem(itemId);
+  if (!item) return { itemId, status: "missing", model: config.aiModel, titleKo: null, summaryKo: null };
+
+  const channel = await repo.getChannel(Number(item.source_channel_id));
+  if (!channel) return { itemId, status: "missing_channel", model: config.aiModel, titleKo: null, summaryKo: null };
+
+  const client = createModelClient(env, config);
+  if (!client) return { itemId, status: "no_model", model: config.aiModel, titleKo: null, summaryKo: null };
+
+  const latestVersion = await repo.getLatestItemVersion(itemId);
+  const body =
+    (latestVersion?.body_raw as string | null) ?? (latestVersion?.excerpt_raw as string | null) ?? null;
+
+  const outcome = await analyzeItem(client, config, {
+    siteName: channel.site.display_name,
+    channelName: channel.display_name,
+    title: String(item.title_raw ?? ""),
+    body,
+    url: String(item.canonical_url ?? ""),
+    isPromotionalChannel: channel.is_promotional === 1,
+  });
+
+  await repo.bumpUsage(now, {
+    aiCalls: outcome.callCount,
+    aiInputTokens: outcome.inputTokens ?? 0,
+    aiOutputTokens: outcome.outputTokens ?? 0,
+  });
+
+  await repo.insertAnalysis({
+    analysisUid: `reanalyze-item${itemId}-${crypto.randomUUID()}`,
+    itemId,
+    itemVersionId: latestVersion ? Number(latestVersion.id) : null,
+    provider: client.provider,
+    modelId: client.modelId,
+    promptVersion: PROMPT_VERSION,
+    schemaVersion: SCHEMA_VERSION,
+    rawOutput: outcome.rawOutput,
+    validatedJson: outcome.analysis ? JSON.stringify(outcome.analysis) : null,
+    ruleScore: item.rule_score === null ? null : Number(item.rule_score),
+    inputTokens: outcome.inputTokens,
+    outputTokens: outcome.outputTokens,
+    status: outcome.status,
+    errorCode: outcome.errorCode,
+  });
+
+  if (notify && outcome.analysis?.relevant) {
+    const message = renderDealMessage(outcome.analysis, {
+      siteName: channel.site.display_name,
+      channelName: channel.display_name,
+      postUrl: String(item.canonical_url ?? ""),
+      isPromotionalChannel: channel.is_promotional === 1,
+      ruleScore: item.rule_score === null ? null : Number(item.rule_score),
+    });
+    await repo.enqueueNotification({
+      dedupeKey: `telegram:reanalyze:item${itemId}:${config.aiModel}`,
+      itemId,
+      analysisId: null,
+      itemVersionId: latestVersion ? Number(latestVersion.id) : null,
+      destination: "telegram",
+      payload: JSON.stringify({ text: message }),
+      kind: "deal",
+      now,
+    });
+  }
+
+  return {
+    itemId,
+    status: outcome.status,
+    model: client.modelId,
+    titleKo: outcome.analysis?.title_ko ?? null,
+    summaryKo: outcome.analysis?.summary_ko ?? null,
+  };
+}
+
 export async function processAnalysisJob(
   env: Env,
   repo: Repo,

@@ -59,7 +59,7 @@
 
     // 알림: dry_run 이면 실제 Telegram 전송을 하지 않고 Outbox 에만 기록한다.
     // 실제 전송으로 바꾸려면 "live" 로 변경한다.
-    "TELEGRAM_MODE": "dry_run",
+    "TELEGRAM_MODE": "live",
 
     // 진단(Phase 0) 엔드포인트. 운영에서는 ADMIN_TOKEN secret 이 반드시 필요하다.
     "DIAGNOSTICS_ENABLED": "true",
@@ -67,11 +67,13 @@
     // AI 런타임 모델. 코드에 고정하지 않고 여기서 교체한다.
     // AI_PROVIDER: "workers_ai" | "openai_compatible" | "none"
     "AI_PROVIDER": "workers_ai",
-    "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "AI_MODEL": "@cf/qwen/qwen3-30b-a3b-fp8",
     // openai_compatible 사용 시에만 의미가 있다. (예: Qwen/DashScope 호환 엔드포인트)
     "AI_BASE_URL": "",
     "AI_TIMEOUT_MS": "30000",
     "AI_MAX_INPUT_CHARS": "6000",
+    // 응답 JSON 이 중간에 잘리지 않을 만큼 넉넉히. 작으면 분석이 통째로 실패한다.
+    "AI_MAX_OUTPUT_TOKENS": "2500",
 
     // 예산 guard. 실제 한도/가격은 공식 문서를 보고 여기서 갱신한다.
     "MAX_AI_CALLS_PER_DAY": "50",
@@ -134,6 +136,7 @@
         "AI_BASE_URL": "",
         "AI_TIMEOUT_MS": "5000",
         "AI_MAX_INPUT_CHARS": "2000",
+        "AI_MAX_OUTPUT_TOKENS": "1000",
         "MAX_AI_CALLS_PER_DAY": "50",
         "MAX_TELEGRAM_SENDS_PER_DAY": "100",
         "FETCH_TIMEOUT_MS": "5000",

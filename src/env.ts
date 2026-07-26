@@ -20,6 +20,7 @@ export interface Env {
   AI_BASE_URL: string;
   AI_TIMEOUT_MS: string;
   AI_MAX_INPUT_CHARS: string;
+  AI_MAX_OUTPUT_TOKENS: string;
 
   MAX_AI_CALLS_PER_DAY: string;
   MAX_TELEGRAM_SENDS_PER_DAY: string;
@@ -58,6 +59,7 @@ export interface AppConfig {
   aiBaseUrl: string;
   aiTimeoutMs: number;
   aiMaxInputChars: number;
+  aiMaxOutputTokens: number;
 
   maxAiCallsPerDay: number;
   maxTelegramSendsPerDay: number;
@@ -112,6 +114,8 @@ export function loadConfig(env: Env): AppConfig {
     aiBaseUrl: env.AI_BASE_URL || "",
     aiTimeoutMs: intVar(env.AI_TIMEOUT_MS, 30_000, 1_000, 120_000),
     aiMaxInputChars: intVar(env.AI_MAX_INPUT_CHARS, 6_000, 500, 60_000),
+    // 너무 작으면 JSON 이 중간에 잘려 검증에 실패한다. (실제로 1200 에서 잘렸다)
+    aiMaxOutputTokens: intVar(env.AI_MAX_OUTPUT_TOKENS, 2_500, 256, 32_000),
 
     maxAiCallsPerDay: intVar(env.MAX_AI_CALLS_PER_DAY, 50, 0, 100_000),
     maxTelegramSendsPerDay: intVar(env.MAX_TELEGRAM_SENDS_PER_DAY, 100, 0, 100_000),
