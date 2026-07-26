@@ -1,0 +1,9 @@
+{
+  "category_list": {
+    "categories": [
+      { "id": 36, "name": "福利羊毛", "slug": "welfare" },
+      { "id": 40, "name": "前沿快讯", "slug": "news" },
+      { "id": 14, "name": "开发调优", "slug": "develop" }
+    ]
+  }
+}

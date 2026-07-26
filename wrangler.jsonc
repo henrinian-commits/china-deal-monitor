@@ -1,0 +1,151 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "china-deal-monitor",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-15",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+  },
+
+  // 단 하나의 Cron 만 사용한다. 5분 주기는 사용하지 않는다.
+  // 실제 채널별 주기(20/40/60분)는 source_channels.next_poll_at 으로 제어한다.
+  "triggers": {
+    "crons": ["*/20 * * * *"],
+  },
+
+  // `npx wrangler d1 create china-deal-monitor` 로 생성한 데이터베이스.
+  // 다른 계정에서 새로 만들면 출력된 id 로 이 값을 바꾼다.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "china-deal-monitor",
+      "database_id": "4010b277-1087-47b6-a906-ce3e107b8a01",
+    },
+  ],
+
+  // `npx wrangler queues create china-deal-jobs`
+  // `npx wrangler queues create china-deal-jobs-dlq`
+  "queues": {
+    "producers": [
+      {
+        "binding": "JOBS",
+        "queue": "china-deal-jobs",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "china-deal-jobs",
+        "max_batch_size": 10,
+        "max_batch_timeout": 15,
+        "max_retries": 4,
+        "max_concurrency": 3,
+        "retry_delay": 60,
+        "dead_letter_queue": "china-deal-jobs-dlq",
+      },
+    ],
+  },
+
+  "ai": {
+    "binding": "AI",
+  },
+
+  // 여기가 실제로 배포되는 유일한 설정이다.
+  // (설정을 두 곳에 중복해 두면 한쪽만 고치는 실수가 나므로 production 환경을 따로 두지 않는다)
+  "vars": {
+    "ENVIRONMENT": "production",
+
+    // 알림: dry_run 이면 실제 Telegram 전송을 하지 않고 Outbox 에만 기록한다.
+    // 실제 전송으로 바꾸려면 "live" 로 변경한다.
+    "TELEGRAM_MODE": "dry_run",
+
+    // 진단(Phase 0) 엔드포인트. 운영에서는 ADMIN_TOKEN secret 이 반드시 필요하다.
+    "DIAGNOSTICS_ENABLED": "true",
+
+    // AI 런타임 모델. 코드에 고정하지 않고 여기서 교체한다.
+    // AI_PROVIDER: "workers_ai" | "openai_compatible" | "none"
+    "AI_PROVIDER": "workers_ai",
+    "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    // openai_compatible 사용 시에만 의미가 있다. (예: Qwen/DashScope 호환 엔드포인트)
+    "AI_BASE_URL": "",
+    "AI_TIMEOUT_MS": "30000",
+    "AI_MAX_INPUT_CHARS": "6000",
+
+    // 예산 guard. 실제 한도/가격은 공식 문서를 보고 여기서 갱신한다.
+    "MAX_AI_CALLS_PER_DAY": "50",
+    "MAX_TELEGRAM_SENDS_PER_DAY": "100",
+
+    // 수집 네트워크 정책
+    "FETCH_TIMEOUT_MS": "10000",
+    "FETCH_MAX_RESPONSE_BYTES": "2000000",
+    "FETCH_USER_AGENT": "china-deal-monitor/0.1 (+https://github.com/; contact: set FETCH_USER_AGENT)",
+
+    // 한 번의 cron tick 에서 처리할 최대 채널 수 (과도한 수집 방지)
+    "SCHEDULER_MAX_CHANNELS_PER_TICK": "8",
+
+    // 연속 실패가 이 값에 도달하면 채널 circuit breaker 를 연다.
+    "CIRCUIT_BREAKER_THRESHOLD": "5",
+    "BACKOFF_BASE_MINUTES": "5",
+    "BACKOFF_MAX_MINUTES": "360",
+
+    // 오래된 run/raw payload 보존 일수
+    "RETENTION_DAYS_SOURCE_RUNS": "14",
+    "RETENTION_DAYS_RAW_ANALYSIS": "30",
+  },
+
+  "env": {
+    // 테스트 전용 환경.
+    // Workers AI 바인딩(`ai`)은 로컬에서 흉내낼 수 없어 원격 연결을 요구하므로 일부러 뺀다.
+    // 테스트는 모델 클라이언트를 직접 주입하는 방식으로 AI 경로를 검증한다.
+    "test": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "china-deal-monitor-test",
+          "database_id": "test-database-id",
+        },
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "JOBS",
+            "queue": "china-deal-jobs-test",
+          },
+        ],
+        // 로컬 smoke test 에서 전체 파이프라인이 실제로 흐르도록 소비자도 둔다.
+        // miniflare 가 큐를 로컬에서 흉내내므로 Cloudflare 계정이 필요 없다.
+        "consumers": [
+          {
+            "queue": "china-deal-jobs-test",
+            "max_batch_size": 10,
+            "max_batch_timeout": 1,
+            "max_retries": 2,
+          },
+        ],
+      },
+      "vars": {
+        "ENVIRONMENT": "test",
+        "TELEGRAM_MODE": "dry_run",
+        "DIAGNOSTICS_ENABLED": "true",
+        "AI_PROVIDER": "none",
+        "AI_MODEL": "test-model",
+        "AI_BASE_URL": "",
+        "AI_TIMEOUT_MS": "5000",
+        "AI_MAX_INPUT_CHARS": "2000",
+        "MAX_AI_CALLS_PER_DAY": "50",
+        "MAX_TELEGRAM_SENDS_PER_DAY": "100",
+        "FETCH_TIMEOUT_MS": "5000",
+        "FETCH_MAX_RESPONSE_BYTES": "1000000",
+        "FETCH_USER_AGENT": "china-deal-monitor-test/0.1",
+        "SCHEDULER_MAX_CHANNELS_PER_TICK": "8",
+        "CIRCUIT_BREAKER_THRESHOLD": "3",
+        "BACKOFF_BASE_MINUTES": "5",
+        "BACKOFF_MAX_MINUTES": "360",
+        "RETENTION_DAYS_SOURCE_RUNS": "14",
+        "RETENTION_DAYS_RAW_ANALYSIS": "30",
+      },
+    },
+  },
+}

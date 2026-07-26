@@ -1,0 +1,33 @@
+{
+  "topic_list": {
+    "topics": [
+      {
+        "id": 90001,
+        "title": "置顶：版规",
+        "slug": "banner-rules",
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "excerpt": "本版规则",
+        "pinned": true,
+        "visible": true
+      },
+      {
+        "id": 90002,
+        "title": "Claude API 免费额度活动，新用户白嫖 10 刀",
+        "slug": "claude-api-free-credit",
+        "created_at": "2026-07-26T01:00:00.000Z",
+        "excerpt": "<p>官方页面 https://console.anthropic.com/promo 新用户注册送 10 美元 credits</p>",
+        "pinned": false,
+        "visible": true
+      },
+      {
+        "id": 90003,
+        "title": "隐藏的帖子",
+        "slug": "hidden-topic",
+        "created_at": "2026-07-26T00:30:00.000Z",
+        "excerpt": "should be skipped",
+        "pinned": false,
+        "visible": false
+      }
+    ]
+  }
+}

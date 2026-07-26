@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+worker-configuration.d.ts
+*.log
+.DS_Store
+coverage/
+
+# 관리 토큰 사본 (절대 커밋하지 않는다)
+.admin-token.txt
