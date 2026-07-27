@@ -34,6 +34,51 @@ describe("키워드 조합 규칙", () => {
     expect(result.should_analyze).toBe(true);
   });
 
+  // 아래 두 건은 실제로 Telegram 알림까지 나간 글이다.
+  // 형태가 "무료 크레딧"/"할인" 과 같아서 규칙만으로는 통과했지만
+  // 이 봇의 대상(AI·클라우드)과 무관하다.
+  it("프록시·IP 판매 글은 전용 할인 게시판에서도 막는다", () => {
+    const result = evaluateRules(
+      {
+        title: "简单粗暴：Proxy001 送 4 个 1GB 流量家庭IP CDK，手慢无",
+        body: "动态住宅代理，新用户注册后在控制台输入兑换码即可使用",
+        excerpt: null,
+      },
+      profile({ isDedicatedDeal: true, threshold: 3 }),
+    );
+
+    expect(result.matched_negative.length).toBeGreaterThan(0);
+    expect(result.should_analyze).toBe(false);
+  });
+
+  it("증권 계좌 개설 광고를 막는다", () => {
+    const result = evaluateRules(
+      {
+        title: "万一免五 低佣金低两融 券商开户 极速到账",
+        body: "开户一周内发现更低佣金，补偿半年交易差额",
+        excerpt: null,
+      },
+      profile({ isDedicatedDeal: true, threshold: 3 }),
+    );
+
+    expect(result.matched_negative.length).toBeGreaterThan(0);
+    expect(result.should_analyze).toBe(false);
+  });
+
+  it("AI·클라우드 혜택은 새 감점 키워드에 걸리지 않는다", () => {
+    // 감점 키워드를 넓게 잡아 정상 글까지 막지 않는지 확인한다.
+    const result = evaluateRules(
+      {
+        title: "GLM-5.2 API 小范围测试，送 5 元额度，兼容 OpenAI SDK",
+        body: "个人开发者可申请测试额度",
+        excerpt: null,
+      },
+      profile({ isDedicatedDeal: true, threshold: 3 }),
+    );
+
+    expect(result.should_analyze).toBe(true);
+  });
+
   it("영어 신호도 동일하게 잡는다", () => {
     const result = evaluateRules(
       { title: "Free credits for Claude API - limited time", body: null, excerpt: null },

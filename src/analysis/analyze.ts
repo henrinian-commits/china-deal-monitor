@@ -12,7 +12,7 @@
 import type { AppConfig } from "../env";
 import type { ModelClient, ModelMessage } from "./model";
 import { HttpError } from "../lib/http";
-import { REPAIR_PROMPT, SYSTEM_PROMPT, buildUserPrompt } from "./prompt";
+import { REPAIR_PROMPT, SYSTEM_PROMPT, buildKoreanRepairPrompt, buildUserPrompt } from "./prompt";
 import {
   type Analysis,
   PROMPT_VERSION,
@@ -22,7 +22,7 @@ import {
   validateAnalysis,
 } from "./schema";
 
-export type AnalysisStatus = "ok" | "repaired" | "invalid_json" | "failed" | "budget_exceeded";
+export type AnalysisStatus = "ok" | "repaired" | "invalid_json" | "not_korean" | "failed" | "budget_exceeded";
 
 export interface AnalyzeInput {
   siteName: string;
@@ -105,12 +105,16 @@ export async function analyzeItem(
   }
 
   // --- 복구 재요청은 딱 1회 ---
+  // 실패 원인에 맞는 지시를 보낸다. JSON 이 깨진 것과 번역이 덜 된 것은 고칠 지점이 다르다.
+  const repairInstruction =
+    firstCheck.errorCode === "not_korean" ? buildKoreanRepairPrompt(firstCheck.issues) : REPAIR_PROMPT;
+
   let repairResponse;
   try {
     repairResponse = await client.complete([
       ...messages,
       { role: "assistant", content: firstResponse.text.slice(0, 2000) },
-      { role: "user", content: REPAIR_PROMPT },
+      { role: "user", content: repairInstruction },
     ]);
   } catch (error) {
     return {
@@ -142,7 +146,8 @@ export async function analyzeItem(
   }
 
   return {
-    status: "invalid_json",
+    // 두 번 시도해도 번역이 안 된 경우는 JSON 오류와 구분해 기록한다.
+    status: secondCheck.errorCode === "not_korean" ? "not_korean" : "invalid_json",
     analysis: null,
     rawOutput: repairResponse.text,
     inputTokens: sumNullable(firstResponse.inputTokens, repairResponse.inputTokens),

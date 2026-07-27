@@ -120,10 +120,75 @@ export interface ValidationSuccess {
 }
 export interface ValidationFailure {
   ok: false;
-  errorCode: "no_json" | "schema_invalid";
+  errorCode: "no_json" | "schema_invalid" | "not_korean";
   issues: string[];
 }
 export type ValidationOutcome = ValidationSuccess | ValidationFailure;
+
+// ---------------------------------------------------------------------------
+// 한국어 출력 검증
+// ---------------------------------------------------------------------------
+
+/** CJK 통합 한자 (한글·가나는 제외). 고유명사 판정에 쓰지 않고 "번역 누락" 감지에만 쓴다. */
+const CJK_IDEOGRAPH = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
+const HANGUL = /[\uac00-\ud7a3]/g;
+
+function countMatches(text: string, pattern: RegExp): number {
+  return (text.match(pattern) ?? []).length;
+}
+
+/**
+ * 번역이 실제로 이뤄졌는지 본다.
+ *
+ * 브랜드명처럼 한자를 그대로 두는 것이 옳은 경우가 있으므로 "한자 0개"를 요구하지 않는다.
+ * 대신 한글이 거의 없거나 한자 비중이 과도하면 번역 누락으로 판정한다.
+ * (실제로 제목·요약이 통째로 중국어인 알림이 발행된 적이 있다)
+ */
+export function checkKoreanOutput(text: string, field: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return null;
+
+  const hanja = countMatches(trimmed, CJK_IDEOGRAPH);
+  if (hanja === 0) return null;
+
+  const hangul = countMatches(trimmed, HANGUL);
+
+  // 한글이 하나도 없으면 번역을 시도하지 않은 것이다.
+  if (hangul === 0) {
+    return `${field}: 한국어로 번역되지 않았습니다 (한자 ${hanja}자, 한글 0자).`;
+  }
+
+  // 고유명사 병기 수준을 넘어 본문이 중국어로 남아 있는 경우.
+  const ratio = hanja / (hanja + hangul);
+  if (ratio > 0.3) {
+    return `${field}: 번역이 덜 되었습니다 (한자 비중 ${Math.round(ratio * 100)}%).`;
+  }
+
+  return null;
+}
+
+/** 사용자에게 그대로 보이는 필드 전체를 검사한다. */
+export function validateKoreanFields(analysis: Analysis): string[] {
+  const issues: string[] = [];
+
+  const push = (text: string | null | undefined, field: string): void => {
+    if (typeof text !== "string") return;
+    const issue = checkKoreanOutput(text, field);
+    if (issue) issues.push(issue);
+  };
+
+  push(analysis.title_ko, "title_ko");
+  push(analysis.summary_ko, "summary_ko");
+
+  analysis.post_claims.forEach((claim, index) => {
+    push(claim.claim, `post_claims[${index}].claim`);
+    push(claim.value, `post_claims[${index}].value`);
+  });
+  analysis.eligibility.forEach((text, index) => push(text, `eligibility[${index}]`));
+  analysis.risks.forEach((text, index) => push(text, `risks[${index}]`));
+
+  return issues;
+}
 
 export function validateAnalysis(rawOutput: string): ValidationOutcome {
   const parsed = extractJsonObject(rawOutput);
@@ -138,6 +203,15 @@ export function validateAnalysis(rawOutput: string): ValidationOutcome {
       errorCode: "schema_invalid",
       issues: result.error.issues.slice(0, 8).map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`),
     };
+  }
+
+  // 스키마는 통과했지만 한국어가 아닌 경우. 재요청으로 한 번 더 기회를 준다.
+  // relevant=false 는 사용자에게 보이지 않으므로 번역 품질을 따지지 않는다.
+  if (result.data.relevant) {
+    const koreanIssues = validateKoreanFields(result.data);
+    if (koreanIssues.length > 0) {
+      return { ok: false, errorCode: "not_korean", issues: koreanIssues.slice(0, 8) };
+    }
   }
 
   return { ok: true, data: result.data };

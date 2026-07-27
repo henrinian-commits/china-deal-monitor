@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkKoreanOutput,
   extractJsonObject,
   extractUrls,
   filterHallucinatedUrls,
   normalizeDeadline,
   validateAnalysis,
+  validateKoreanFields,
+  type Analysis,
 } from "../src/analysis/schema";
 import { analyzeItem, truncateBody } from "../src/analysis/analyze";
 import {
@@ -147,6 +150,78 @@ describe("스키마 검증", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// 한국어 번역 검증
+//
+// 아래 문자열은 실제로 Telegram 으로 발행된 알림에서 그대로 가져왔다.
+// 스키마 검증만 있던 시점에는 전부 통과해서 사용자에게 전달됐다.
+// ---------------------------------------------------------------------------
+describe("한국어 출력 검증", () => {
+  it("한국어만 있는 문장은 통과시킨다", () => {
+    expect(checkKoreanOutput("신규 가입자에게 10달러 크레딧을 지급합니다.", "summary_ko")).toBeNull();
+  });
+
+  it("한자가 없으면 검사를 건너뛴다", () => {
+    expect(checkKoreanOutput("aicoding.sh Claude API 10 USD", "title_ko")).toBeNull();
+    expect(checkKoreanOutput("", "title_ko")).toBeNull();
+  });
+
+  it("고유명사 병기 수준의 한자는 허용한다", () => {
+    // 브랜드명을 원문 그대로 남기는 것은 프롬프트가 권장하는 처리다.
+    expect(checkKoreanOutput("优惠信息 게시판에서 확인된 무료 크레딧 지급 이벤트입니다.", "summary_ko")).toBeNull();
+  });
+
+  it("통째로 중국어인 제목을 잡는다", () => {
+    // 실제 발행 사례: 9HTTP 메시지의 제목
+    const issue = checkKoreanOutput("9HTTP推出特惠活动！动态住宅7折优惠长效ISP6折优惠", "title_ko");
+    expect(issue).toContain("번역되지 않았습니다");
+  });
+
+  it("한자 비중이 과도하면 잡는다", () => {
+    // 실제 발행 사례: 9HTTP 메시지의 요약 (조사만 한국어)
+    const issue = checkKoreanOutput("9HTTP推出动态住宅代理7折优惠和长效ISP代理6折优惠를 제공합니다", "summary_ko");
+    expect(issue).toContain("번역이 덜 되었습니다");
+  });
+
+  it("주장 목록과 조건까지 검사한다", () => {
+    const analysis = {
+      ...VALID,
+      post_claims: [{ claim: "动态住宅代理折扣", value: "70% off", evidence_text: null }],
+      eligibility: ["신규 사용자"],
+      risks: [],
+    } as unknown as Analysis;
+
+    const issues = validateKoreanFields(analysis);
+    expect(issues.some((issue) => issue.startsWith("post_claims[0].claim"))).toBe(true);
+  });
+
+  it("relevant=true 인 미번역 응답을 스키마 검증에서 막는다", () => {
+    const result = validateAnalysis(
+      JSON.stringify({
+        ...VALID,
+        title_ko: "9HTTP推出特惠活动！动态住宅7折优惠",
+        summary_ko: "9HTTP推出动态住宅代理7折优惠和长效ISP代理6折优惠",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errorCode).toBe("not_korean");
+  });
+
+  it("relevant=false 는 사용자에게 보이지 않으므로 번역을 따지지 않는다", () => {
+    const result = validateAnalysis(
+      JSON.stringify({
+        ...VALID,
+        relevant: false,
+        title_ko: "9HTTP推出特惠活动",
+        summary_ko: "关联性없음",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+  });
+});
+
 describe("환각 URL 제거", () => {
   const source = "본문입니다 https://platform.openai.com/promo 를 참고하세요.";
 
@@ -260,6 +335,39 @@ describe("분석 실행", () => {
     expect(outcome.analysis).toBeNull();
   });
 
+  it("번역이 안 된 응답이면 한국어 재요청을 보낸다", async () => {
+    const notKorean = {
+      ...VALID,
+      title_ko: "9HTTP推出特惠活动！动态住宅7折优惠",
+      summary_ko: "9HTTP推出动态住宅代理7折优惠和长效ISP代理6折优惠",
+    };
+    const model = fakeModel([JSON.stringify(notKorean), JSON.stringify(VALID)]);
+    const outcome = await analyzeItem(model, config, INPUT);
+
+    expect(outcome.status).toBe("repaired");
+    expect(outcome.callCount).toBe(2);
+
+    // 재요청 지시가 JSON 형식 오류용이 아니라 번역 교정용이어야 한다.
+    const repairMessages = model.calls[1] ?? [];
+    const lastMessage = repairMessages[repairMessages.length - 1]?.content ?? "";
+    expect(lastMessage).toContain("한국어 번역이 되지 않았습니다");
+    expect(lastMessage).toContain("title_ko");
+  });
+
+  it("두 번 시도해도 번역이 안 되면 not_korean 으로 포기한다", async () => {
+    const notKorean = JSON.stringify({
+      ...VALID,
+      title_ko: "9HTTP推出特惠活动！动态住宅7折优惠",
+      summary_ko: "9HTTP推出动态住宅代理7折优惠和长效ISP代理6折优惠",
+    });
+    const model = fakeModel([notKorean, notKorean]);
+    const outcome = await analyzeItem(model, config, INPUT);
+
+    expect(outcome.status).toBe("not_korean");
+    expect(outcome.callCount).toBe(2);
+    expect(outcome.analysis).toBeNull();
+  });
+
   it("결과에서 환각 URL 을 제거한다", async () => {
     const hallucinated = { ...VALID, official_url_candidates: ["https://openai.com/지어낸-링크"] };
     const model = fakeModel([JSON.stringify(hallucinated)]);
@@ -286,13 +394,21 @@ describe("분석 실행", () => {
     expect(truncateBody(null, 100)).toBeNull();
   });
 
-  it("프롬프트에 JSON only 지시가 들어간다", async () => {
+  it("프롬프트에 JSON only 지시와 번역 규칙이 들어간다", async () => {
     const model = fakeModel([JSON.stringify(VALID)]);
     await analyzeItem(model, config, INPUT);
 
     const system = model.calls[0]?.[0]?.content ?? "";
-    expect(system).toContain("SINGLE JSON object");
-    expect(system).toContain("Never invent URLs");
+
+    // 형식 지시: JSON 하나만, URL 은 지어내지 않는다.
+    expect(system).toContain("JSON 객체 하나만 출력합니다");
+    expect(system).toContain("URL 은 절대 만들지 않습니다");
+
+    // 번역 지시: 직역·음차 금지와 단위 규칙.
+    // (지시가 한 줄뿐이던 시절 中转→"중전" 같은 음차가 그대로 발행됐다)
+    expect(system).toContain("단어를 하나씩 한국어로 바꾸지 마십시오");
+    expect(system).toContain("음차하지 말고 원문 표기를 그대로");
+    expect(system).toContain("7折 = 30% 할인");
   });
 });
 

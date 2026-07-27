@@ -148,6 +148,37 @@ const NEGATIVE: KeywordRule[] = [
   { term: "测评", group: "negative", weight: -1.5, label: "리뷰(测评)" },
   { term: "招聘", group: "negative", weight: -4, label: "구인(招聘)" },
   { term: "出租", group: "negative", weight: -3, label: "임대(出租)" },
+
+  // 프록시·IP 판매.
+  // 이 봇의 대상은 AI·클라우드 혜택이다. 프록시 트래픽 증정은 형태가
+  // "무료 크레딧" 과 비슷해 규칙만으로는 통과하므로 여기서 막는다.
+  // (실제로 Proxy001 CDK 증정, 9HTTP 주거용 프록시 할인이 알림으로 나갔다)
+  { term: "住宅ip", group: "negative", weight: -5, label: "주거용IP판매(住宅IP)" },
+  { term: "动态住宅", group: "negative", weight: -5, label: "유동주거용IP(动态住宅)" },
+  { term: "家庭ip", group: "negative", weight: -5, label: "가정용IP판매(家庭IP)" },
+  { term: "静态住宅", group: "negative", weight: -5, label: "고정주거용IP(静态住宅)" },
+  { term: "isp代理", group: "negative", weight: -5, label: "ISP프록시(ISP代理)" },
+  { term: "http代理", group: "negative", weight: -5, label: "HTTP프록시(HTTP代理)" },
+  { term: "socks5", group: "negative", weight: -4, label: "SOCKS5프록시" },
+  { term: "机房ip", group: "negative", weight: -4, label: "데이터센터IP(机房IP)" },
+  { term: "ip池", group: "negative", weight: -5, label: "IP풀(IP池)" },
+  { term: "residential proxy", group: "negative", weight: -5, label: "residential proxy" },
+  { term: "住宅代理", group: "negative", weight: -5, label: "주거용프록시(住宅代理)" },
+
+  // 금융·증권.
+  // 계좌 개설 수수료 할인 등은 "할인" 신호가 강하지만 AI·클라우드와 무관하다.
+  // (실제로 万一免五 증권 계좌 개설 광고가 알림으로 나갔다)
+  { term: "两融", group: "negative", weight: -6, label: "신용융자(两融)" },
+  { term: "开户", group: "negative", weight: -6, label: "계좌개설(开户)" },
+  { term: "券商", group: "negative", weight: -6, label: "증권사(券商)" },
+  { term: "佣金", group: "negative", weight: -5, label: "거래수수료(佣金)" },
+  { term: "万一免五", group: "negative", weight: -7, label: "증권수수료광고(万一免五)" },
+  { term: "股票", group: "negative", weight: -5, label: "주식(股票)" },
+  { term: "期货", group: "negative", weight: -5, label: "선물(期货)" },
+  { term: "炒股", group: "negative", weight: -6, label: "주식투자(炒股)" },
+  { term: "理财", group: "negative", weight: -4, label: "재테크(理财)" },
+  { term: "信用卡", group: "negative", weight: -4, label: "신용카드(信用卡)" },
+  { term: "返现", group: "negative", weight: -2, label: "캐시백(返现)" },
 ];
 
 export const KEYWORDS: KeywordRule[] = [...BENEFIT, ...PRODUCT, ...URGENCY, ...NEGATIVE];
